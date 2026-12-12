@@ -1,4 +1,5 @@
 use color_eyre::Result;
+use crossterm::{execute, clipboard::CopyToClipboard};
 use ratatui::widgets::ListState;
 use strum_macros::Display;
 use rand::{rngs::ThreadRng, seq::IndexedRandom};
@@ -240,6 +241,16 @@ impl App {
     
     pub fn switch_negative(&mut self) {
         self.negative = !self.negative
+    }
+
+    pub fn copy_to_clipboard(&mut self) -> Result<()> {
+        let Some(sentence): Option<&String> = self.sentence_state
+            .selected()
+            .and_then(|i| self.sentences.get(i)) else {
+                return Ok(());
+            };
+        execute!(std::io::stdout(), CopyToClipboard::to_clipboard_from(sentence))?;
+        Ok(())
     }
 
     pub fn generate_sentence(&mut self) {

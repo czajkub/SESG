@@ -9,6 +9,7 @@ pub fn update(app: &mut App, key_event: KeyEvent) {
         KeyCode::Char('c') | KeyCode::Char('C') if key_event.modifiers == KeyModifiers::CONTROL => {
             app.quit()
         }
+        KeyCode::Char('c') => { let _ = app.copy_to_clipboard(); },
         KeyCode::Char('a') => app.scroll_aspect(),
         KeyCode::Char('t') => app.scroll_time(),
         KeyCode::Char('i') => app.switch_sentence_type(),
