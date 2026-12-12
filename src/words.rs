@@ -41,6 +41,13 @@ pub enum Transitivity {
     Ambitransitive,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct Adjective {
+    pub adjective: String,
+    pub use_an: bool,
+    pub freq_rank: u16,
+}
+
 pub fn read_nouns() -> Result<Vec<Noun>> {
     const NOUNS: &str = include_str!("../data/nouns.csv"); 
     let mut rdr = csv::Reader::from_reader(NOUNS.as_bytes());
@@ -51,6 +58,13 @@ pub fn read_nouns() -> Result<Vec<Noun>> {
 pub fn read_verbs() -> Result<Vec<Verb>> {
     const VERBS: &str = include_str!("../data/verbs.csv");
     let mut rdr = csv::Reader::from_reader(VERBS.as_bytes());
+
+    Ok(rdr.deserialize().collect::<Result<_, _>>()?)
+}
+
+pub fn read_adjectives() -> Result<Vec<Adjective>> {
+    const ADJECTIVES: &str = include_str!("../data/adjectives.csv");
+    let mut rdr = csv::Reader::from_reader(ADJECTIVES.as_bytes());
 
     Ok(rdr.deserialize().collect::<Result<_, _>>()?)
 }

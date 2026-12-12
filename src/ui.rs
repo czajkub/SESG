@@ -56,9 +56,7 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
     let columns = || Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]);
     let [top_left, top_right] = columns().areas(top);
     let [middle_left, middle_right] = columns().areas(middle);
-    let [bottom_left, _bottom_right] = columns().areas(bottom);
-
-    // bottom right is free for now
+    let [bottom_left, bottom_right] = columns().areas(bottom);
 
     render_choice_list(frame, top_left, "Time", &["Present", "Past", "Future"], app.time as usize);
     
@@ -93,6 +91,14 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
         &["Indicative", "Conditional", "Imperative"],
         app.mood as usize,
     );
+
+    render_choice_list(
+        frame,
+        bottom_right,
+        "Adjective",
+        &["None", "Subject", "Object", "Both"],
+        app.adjective_options as usize,
+    );
 }
 
 fn render_subject(app: &App, frame: &mut Frame, area: Rect) {
@@ -122,7 +128,7 @@ fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
-        Line::from("t: time · a: aspect · i: question · n: polarity · m: mood · s: subject"),
+        Line::from("t: time · a: aspect · i: question · n: polarity · m: mood · s: subject · j: adjective"),
         Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(

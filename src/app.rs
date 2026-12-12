@@ -1,7 +1,7 @@
 use color_eyre::Result;
 use strum_macros::Display;
 use rand::seq::IndexedRandom;
-use crate::words::{read_nouns, read_verbs, Countability, Noun, Transitivity, Verb};
+use crate::words::{read_adjectives, read_nouns, read_verbs, Adjective, Countability, Noun, Transitivity, Verb};
 
 #[derive(Debug)]
 pub struct App {
@@ -9,12 +9,14 @@ pub struct App {
 
     nouns: Vec<Noun>,
     verbs: Vec<Verb>,
+    adjectives: Vec<Adjective>,
 
     pub subject: Subject,
 
     pub time: Time,
     pub aspect: Aspect,
     pub mood: Mood,
+    pub adjective_options: AdjectiveOptions,
     
     // this should be actually called polarity.
     // but i cant be bothered to change it
@@ -62,6 +64,15 @@ pub enum Mood {
     Imperative // pretty special case, like ordering 'you' to do smth
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum AdjectiveOptions {
+    #[default]
+    None,
+    Subject,
+    Object,
+    Both,
+}
+
 #[derive(Clone, Copy, Debug, Default, Display, PartialEq)]
 #[strum(serialize_all = "lowercase")]
 pub enum Subject {
@@ -97,10 +108,12 @@ impl App {
             should_quit: false,
             nouns: read_nouns()?,
             verbs: read_verbs()?,
+            adjectives: read_adjectives()?,
             subject: Subject::default(),
             time: Time::default(),
             aspect: Aspect::default(),
             mood: Mood::default(),
+            adjective_options: AdjectiveOptions::default(),
             question: false,
             negative: false,
             sentences: vec!["The Example Is Sentenced".to_string()],
@@ -156,6 +169,16 @@ impl App {
         }
     }
 
+    pub fn scroll_adjective_options(&mut self) {
+        use AdjectiveOptions::*;
+        self.adjective_options = match self.adjective_options {
+            None => Subject,
+            Subject => Object,
+            Object => Both,
+            Both => None,
+        }
+    }
+
     pub fn switch_sentence_type(&mut self) {
         self.question = !self.question
     }
@@ -168,12 +191,17 @@ impl App {
         let mut rng = rand::rng();
 
         let subject = if self.subject == Subject::Noun {
-            let noun = self.nouns.iter()
+            let mut noun = self.nouns.iter()
                         .filter(|n| !matches!(n.countability, Countability::PluralOnly))
                         .collect::<Vec<_>>()
                         .choose(&mut rng)
                         .unwrap()
                         .noun.clone();
+            use AdjectiveOptions::{Subject, Both};
+            if self.adjective_options == Subject || self.adjective_options == Both {
+                let random_adj = &self.adjectives.choose(&mut rng).unwrap().adjective;
+                noun = format!("{random_adj} {noun}");
+            }
             format!("the {noun}")
         } else {
             self.subject.to_string()
@@ -185,7 +213,15 @@ impl App {
 
         let object = match verb.transitivity {
             Transitivity::Intransitive => None,
-            _ => Some(format!("the {}", self.nouns.choose(&mut rng).unwrap().noun)),
+            _ => {
+                use AdjectiveOptions::{Object, Both};
+                let mut noun = self.nouns.choose(&mut rng).unwrap().noun.clone();
+                if self.adjective_options == Object || self.adjective_options == Both {
+                    let random_adj = &self.adjectives.choose(&mut rng).unwrap().adjective;
+                    noun = format!("{random_adj} {noun}");
+                }
+                Some(format!("the {noun}"))
+            },
         };
         let finish = |s: String, end: &str| match &object {
             Some(o) => format!("{s} {o}{end}"),
