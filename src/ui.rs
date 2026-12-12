@@ -29,8 +29,9 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     };
     let options_height = choices.chunks(cols).map(row_height).sum();
 
-    let [options, subject, sentence, help] = Layout::vertical([
+    let [options, subject, object, sentence, help] = Layout::vertical([
         Constraint::Length(options_height),
+        Constraint::Length(3),
         Constraint::Length(3),
         Constraint::Fill(1),
         Constraint::Length(3),
@@ -39,6 +40,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
 
     render_options(frame, options, &choices, cols);
     render_subject(app, frame, subject);
+    render_object(app, frame, object);
     render_sentences(app, frame, sentence);
     render_help(frame, help);
 }
@@ -64,6 +66,7 @@ fn choices(app: &App) -> Vec<Choice> {
         ("Polarity", &["Positive", "Negative"], app.negative as usize),
         ("Mood", &["Indicative", "Conditional", "Imperative"], app.mood as usize),
         ("Adjective", &["None", "Subject", "Object", "Both"], app.adjective_options as usize),
+        ("Article", &["the", "a/an"], app.article as usize),
     ]
 }
 
@@ -82,6 +85,17 @@ fn render_options(frame: &mut Frame, area: Rect, choices: &[Choice], cols: usize
             render_choice_list(frame, *cell, title, items, selected);
         }
     }
+}
+
+fn render_object(app: &App, frame: &mut Frame, area: Rect) {
+    let block = Block::bordered().title("Object");
+    let inner = block.inner(area).centered_horizontally(Constraint::Length(46));
+    frame.render_widget(block, area);
+
+    let tabs = Tabs::new(["noun", "me", "you", "him", "her", "it", "us", "them"])
+        .select(app.object as usize)
+        .highlight_style(Style::new().reversed());
+    frame.render_widget(tabs, inner);
 }
 
 fn render_subject(app: &App, frame: &mut Frame, area: Rect) {
@@ -112,7 +126,7 @@ fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
         Line::from("t: time · a: aspect · i: question · n: polarity"),
-        Line::from("m: mood · s: subject · j: adjective"),
+        Line::from("m: mood · s: subject · o: object · j: adjective · r: article"),
         Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(

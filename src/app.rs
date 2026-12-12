@@ -12,12 +12,14 @@ pub struct App {
     adjectives: Vec<Adjective>,
 
     pub subject: Subject,
+    pub object: Object,
 
     pub time: Time,
     pub aspect: Aspect,
     pub mood: Mood,
     pub adjective_options: AdjectiveOptions,
-    
+    pub article: Article,
+
     // this should be actually called polarity.
     // but i cant be bothered to change it
     pub question: bool,
@@ -73,6 +75,13 @@ pub enum AdjectiveOptions {
     Both,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Article {
+    #[default]
+    Definite,
+    Indefinite,
+}
+
 #[derive(Clone, Copy, Debug, Default, Display, PartialEq)]
 #[strum(serialize_all = "lowercase")]
 pub enum Subject {
@@ -81,6 +90,14 @@ pub enum Subject {
     #[strum(serialize = "I")]
     I,
     You, He, She, It, We, They,
+}
+
+#[derive(Clone, Copy, Debug, Default, Display, PartialEq)]
+#[strum(serialize_all = "lowercase")]
+pub enum Object {
+    #[default]
+    Noun,
+    Me, You, Him, Her, It, Us, Them,
 }
 
 pub struct VerbPhrase {
@@ -110,10 +127,12 @@ impl App {
             verbs: read_verbs()?,
             adjectives: read_adjectives()?,
             subject: Subject::default(),
+            object: Object::default(),
             time: Time::default(),
             aspect: Aspect::default(),
             mood: Mood::default(),
             adjective_options: AdjectiveOptions::default(),
+            article: Article::default(),
             question: false,
             negative: false,
             sentences: vec!["The Example Is Sentenced".to_string()],
@@ -169,6 +188,20 @@ impl App {
         }
     }
 
+    pub fn scroll_object(&mut self) {
+        use Object::*;
+        self.object = match self.object {
+            Noun => Me,
+            Me => You,
+            You => Him,
+            Him => Her,
+            Her => It,
+            It => Us,
+            Us => Them,
+            Them => Noun,
+        }
+    }
+
     pub fn scroll_adjective_options(&mut self) {
         use AdjectiveOptions::*;
         self.adjective_options = match self.adjective_options {
@@ -176,6 +209,13 @@ impl App {
             Subject => Object,
             Object => Both,
             Both => None,
+        }
+    }
+
+    pub fn switch_article(&mut self) {
+        self.article = match self.article {
+            Article::Definite => Article::Indefinite,
+            Article::Indefinite => Article::Definite,
         }
     }
 
@@ -191,18 +231,15 @@ impl App {
         let mut rng = rand::rng();
 
         let subject = if self.subject == Subject::Noun {
-            let mut noun = self.nouns.iter()
+            let noun = *self.nouns.iter()
                         .filter(|n| !matches!(n.countability, Countability::PluralOnly))
                         .collect::<Vec<_>>()
                         .choose(&mut rng)
-                        .unwrap()
-                        .noun.clone();
+                        .unwrap();
             use AdjectiveOptions::{Subject, Both};
-            if self.adjective_options == Subject || self.adjective_options == Both {
-                let random_adj = &self.adjectives.choose(&mut rng).unwrap().adjective;
-                noun = format!("{random_adj} {noun}");
-            }
-            format!("the {noun}")
+            let adj = (self.adjective_options == Subject || self.adjective_options == Both)
+                .then(|| self.adjectives.choose(&mut rng).unwrap());
+            noun_phrase(self.article, noun, adj)
         } else {
             self.subject.to_string()
         };
@@ -213,15 +250,16 @@ impl App {
 
         let object = match verb.transitivity {
             Transitivity::Intransitive => None,
-            _ => {
-                use AdjectiveOptions::{Object, Both};
-                let mut noun = self.nouns.choose(&mut rng).unwrap().noun.clone();
-                if self.adjective_options == Object || self.adjective_options == Both {
-                    let random_adj = &self.adjectives.choose(&mut rng).unwrap().adjective;
-                    noun = format!("{random_adj} {noun}");
+            _ => Some(match self.object {
+                Object::Noun => {
+                    use AdjectiveOptions::{Object, Both};
+                    let noun = self.nouns.choose(&mut rng).unwrap();
+                    let adj = (self.adjective_options == Object || self.adjective_options == Both)
+                        .then(|| self.adjectives.choose(&mut rng).unwrap());
+                    noun_phrase(self.article, noun, adj)
                 }
-                Some(format!("the {noun}"))
-            },
+                pronoun => pronoun.to_string(),
+            }),
         };
         let finish = |s: String, end: &str| match &object {
             Some(o) => format!("{s} {o}{end}"),
@@ -315,6 +353,21 @@ fn capitalize(s: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
+    }
+}
+
+// <article> <adjective> noun. a/an is decided by the word right after it.
+fn noun_phrase(article: Article, noun: &Noun, adj: Option<&Adjective>) -> String {
+    let words = match adj {
+        Some(a) => format!("{} {}", a.adjective, noun.noun),
+        None => noun.noun.clone(),
+    };
+    let use_an = adj.map_or(noun.use_an, |a| a.use_an);
+    match (article, &noun.countability) {
+        (Article::Definite, _) => format!("the {words}"),
+        (Article::Indefinite, Countability::Uncountable | Countability::PluralOnly) => words,
+        (Article::Indefinite, _) if use_an => format!("an {words}"),
+        (Article::Indefinite, _) => format!("a {words}"),
     }
 }
 
