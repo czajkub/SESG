@@ -21,15 +21,23 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let inner = outer.inner(frame.area());
     frame.render_widget(outer, frame.area());
 
+    let choices = choices(app);
+    let cols = match inner.width {
+        0..=74 => 2,
+        75..=99 => 3,
+        _ => 4,
+    };
+    let options_height = choices.chunks(cols).map(row_height).sum();
+
     let [options, subject, sentence, help] = Layout::vertical([
-        Constraint::Length(16), // options: 6 (time/aspect) + 4 (type/polarity) + 6 (mood)
+        Constraint::Length(options_height),
         Constraint::Length(3),
         Constraint::Fill(1),
-        Constraint::Length(2),
+        Constraint::Length(3),
     ])
     .areas(inner);
 
-    render_options(app, frame, options);
+    render_options(frame, options, &choices, cols);
     render_subject(app, frame, subject);
     render_sentences(app, frame, sentence);
     render_help(frame, help);
@@ -45,60 +53,35 @@ fn render_choice_list(frame: &mut Frame, area: Rect, title: &str, items: &[&str]
     frame.render_stateful_widget(list, area, &mut state);
 }
 
-fn render_options(app: &App, frame: &mut Frame, area: Rect) {
-    let [top, middle, bottom] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(4),
-        Constraint::Length(6),
-    ])
-    .areas(area);
+/// (title, items, selected index)
+type Choice = (&'static str, &'static [&'static str], usize);
 
-    let columns = || Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]);
-    let [top_left, top_right] = columns().areas(top);
-    let [middle_left, middle_right] = columns().areas(middle);
-    let [bottom_left, bottom_right] = columns().areas(bottom);
+fn choices(app: &App) -> Vec<Choice> {
+    vec![
+        ("Time", &["Present", "Past", "Future"], app.time as usize),
+        ("Aspect", &["Simple", "Continuous", "Perfect", "Perfect Continuous"], app.aspect as usize),
+        ("Question", &["No", "Yes"], app.question as usize),
+        ("Polarity", &["Positive", "Negative"], app.negative as usize),
+        ("Mood", &["Indicative", "Conditional", "Imperative"], app.mood as usize),
+        ("Adjective", &["None", "Subject", "Object", "Both"], app.adjective_options as usize),
+    ]
+}
 
-    render_choice_list(frame, top_left, "Time", &["Present", "Past", "Future"], app.time as usize);
-    
-    render_choice_list(
-        frame,
-        top_right,
-        "Aspect",
-        &["Simple", "Continuous", "Perfect", "Perfect Continuous"],
-        app.aspect as usize,
-    );
+/// Longest list in the row + 2 for the border.
+fn row_height(row: &[Choice]) -> u16 {
+    row.iter().map(|c| c.1.len()).max().unwrap_or(0) as u16 + 2
+}
 
-    render_choice_list(
-        frame,
-        middle_left,
-        "Question",
-        &["No", "Yes"],
-        app.question as usize,
-    );
+fn render_options(frame: &mut Frame, area: Rect, choices: &[Choice], cols: usize) {
+    let rows = Layout::vertical(choices.chunks(cols).map(|row| Constraint::Length(row_height(row))))
+        .split(area);
 
-    render_choice_list(
-        frame,
-        middle_right,
-        "Polarity",
-        &["Positive", "Negative"],
-        app.negative as usize,
-    );
-
-    render_choice_list(
-        frame,
-        bottom_left,
-        "Mood",
-        &["Indicative", "Conditional", "Imperative"],
-        app.mood as usize,
-    );
-
-    render_choice_list(
-        frame,
-        bottom_right,
-        "Adjective",
-        &["None", "Subject", "Object", "Both"],
-        app.adjective_options as usize,
-    );
+    for (row, row_area) in choices.chunks(cols).zip(rows.iter()) {
+        let cells = Layout::horizontal(vec![Constraint::Fill(1); cols]).split(*row_area);
+        for (&(title, items, selected), cell) in row.iter().zip(cells.iter()) {
+            render_choice_list(frame, *cell, title, items, selected);
+        }
+    }
 }
 
 fn render_subject(app: &App, frame: &mut Frame, area: Rect) {
@@ -128,7 +111,8 @@ fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
-        Line::from("t: time · a: aspect · i: question · n: polarity · m: mood · s: subject · j: adjective"),
+        Line::from("t: time · a: aspect · i: question · n: polarity"),
+        Line::from("m: mood · s: subject · j: adjective"),
         Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(
