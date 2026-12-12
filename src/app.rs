@@ -11,15 +11,15 @@ pub struct App {
 
     pub time: Time,
     pub aspect: Aspect,
-
-    // alternative is affirmative
+    pub mood: Mood,
+    
+    // this should be actually called polarity.
+    // but i cant be bothered to change it
     pub question: bool,
     pub negative: bool,
 
     pub sentences: Vec<String>,
 
-    // TODO: sentence type
-    // affirmative by default
 
     // TODO: subject options
     // default - "the" + singular noun, skip plural only
@@ -29,6 +29,7 @@ pub struct App {
 
     // So: default sentence without completed todos for now is
     // the <subject> <verb_phrase> the <object>
+    //(this is actually not true anymore but idc)
 
     pub counter: u8,
 }
@@ -48,6 +49,14 @@ pub enum Aspect {
     Continuous,
     Perfect,
     PerfectContinuous,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Mood {
+    #[default]
+    Indicative, // what we usually use
+    Conditional, // using "would"
+    Imperative // pretty special case, like ordering 'you' to do smth
 }
 
 pub struct VerbPhrase {
@@ -77,6 +86,7 @@ impl App {
             verbs: read_verbs()?,
             time: Time::default(),
             aspect: Aspect::default(),
+            mood: Mood::default(),
             question: false,
             negative: false,
             sentences: vec!["The Example Is Sentenced".to_string()],
@@ -109,6 +119,15 @@ impl App {
         }
     }
 
+    pub fn scroll_mood(&mut self) {
+        use Mood::*;
+        self.mood = match self.mood {
+            Indicative => Conditional,
+            Conditional => Imperative,
+            Imperative => Indicative,
+        }
+    }
+
     pub fn switch_sentence_type(&mut self) {
         self.question = !self.question
     }
@@ -130,9 +149,23 @@ impl App {
         
         let verb = self.verbs.choose(&mut rng)
                     .unwrap_or(self.verbs.first().unwrap());
-        let verb_phrase = App::verb_phrase(verb, &self.time, &self.aspect, self.question || self.negative);
+
+
+        // this case needs separatle handling because uhhh its annoying and simple enough
+        if let Mood::Imperative = self.mood {
+            let s = if self.negative {
+                format!("Don't {} the {object}!", verb.base)
+            } else {
+                format!("{} the {object}!", capitalize(&verb.base))
+            };
+            self.sentences.push(s);
+            return;
+        }
+
+        let verb_phrase = App::verb_phrase(verb, &self.time, &self.aspect, &self.mood, self.question || self.negative);
 
         let rest = &verb_phrase.rest;
+
         let sentence = match (self.question, self.negative) {
             (false, false) => format!("The {subject} {verb_phrase} the {object}."),
             (question, negative) => {
@@ -153,23 +186,34 @@ impl App {
 
 
 
-    fn verb_phrase(v: &Verb, time: &Time, aspect: &Aspect, needs_do: bool) -> VerbPhrase {
-        use {Aspect::*, Time::*};
-        match (time, aspect) {
-            (Present, Simple) if needs_do => VerbPhrase::new(Some("does".into()), v.base.clone()),
-            (Past, Simple) if needs_do => VerbPhrase::new(Some("did".into()), v.base.clone()),
-            (Present, Simple) => VerbPhrase::new(None, v.third_singular.clone()),
-            (Past, Simple) => VerbPhrase::new(None, v.past.clone()),
-            (Future, Simple) => VerbPhrase::new(Some("will".into()), v.base.clone()),
-            (Present, Continuous) => VerbPhrase::new(Some("is".into()), v.ing.clone()),
-            (Past, Continuous) => VerbPhrase::new(Some("was".into()), v.ing.clone()),
-            (Future, Continuous) => VerbPhrase::new(Some("will".into()), format!("be {}", v.ing)),
-            (Present, Perfect) => VerbPhrase::new(Some("has".into()), v.past_participle.clone()),
-            (Past, Perfect) => VerbPhrase::new(Some("had".into()), v.past_participle.clone()),
-            (Future, Perfect) => VerbPhrase::new(Some("will".into()), format!("have {}", v.past_participle)),
-            (Present, PerfectContinuous) => VerbPhrase::new(Some("has".into()), format!("been {}", v.ing)),
-            (Past, PerfectContinuous) => VerbPhrase::new(Some("had".into()), format!("been {}", v.ing)),
-            (Future, PerfectContinuous) => VerbPhrase::new(Some("will".into()), format!("have been {}", v.ing)),
+    fn verb_phrase(v: &Verb, time: &Time, aspect: &Aspect, mood: &Mood, needs_do: bool) -> VerbPhrase {
+        use {Aspect::*, Time::*, Mood::*};
+        match (mood, time, aspect) {
+            (Conditional, _, Simple) => VerbPhrase::new(Some("would".into()), v.base.clone()),
+            (Conditional, _, Continuous) => VerbPhrase::new(Some("would".into()), format!("be {}", v.ing)),
+            (Conditional, _, Perfect) => VerbPhrase::new(Some("would".into()), format!("have {}", v.past_participle)),
+            (Conditional, _, PerfectContinuous) => VerbPhrase::new(Some("would".into()), format!("have been {}", v.ing)),
+            
+            (Indicative, Present, Simple) if needs_do => VerbPhrase::new(Some("does".into()), v.base.clone()),
+            (Indicative, Past, Simple) if needs_do => VerbPhrase::new(Some("did".into()), v.base.clone()),
+            (Indicative, Present, Simple) => VerbPhrase::new(None, v.third_singular.clone()),
+            (Indicative, Past, Simple) => VerbPhrase::new(None, v.past.clone()),
+            (Indicative, Future, Simple) => VerbPhrase::new(Some("will".into()), v.base.clone()),
+            
+            (Indicative, Present, Continuous) => VerbPhrase::new(Some("is".into()), v.ing.clone()),
+            (Indicative, Past, Continuous) => VerbPhrase::new(Some("was".into()), v.ing.clone()),
+            (Indicative, Future, Continuous) => VerbPhrase::new(Some("will".into()), format!("be {}", v.ing)),
+            
+            (Indicative, Present, Perfect) => VerbPhrase::new(Some("has".into()), v.past_participle.clone()),
+            (Indicative, Past, Perfect) => VerbPhrase::new(Some("had".into()), v.past_participle.clone()),
+            (Indicative, Future, Perfect) => VerbPhrase::new(Some("will".into()), format!("have {}", v.past_participle)),
+            
+            (Indicative, Present, PerfectContinuous) => VerbPhrase::new(Some("has".into()), format!("been {}", v.ing)),
+            (Indicative, Past, PerfectContinuous) => VerbPhrase::new(Some("had".into()), format!("been {}", v.ing)),
+            (Indicative, Future, PerfectContinuous) => VerbPhrase::new(Some("will".into()), format!("have been {}", v.ing)),
+        
+            // handled in generate_sentence
+            (Imperative, _, _) => unreachable!()
         }
     }
 }

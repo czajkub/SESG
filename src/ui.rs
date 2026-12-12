@@ -21,7 +21,7 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     frame.render_widget(outer, frame.area());
 
     let [options, sentence, help] = Layout::vertical([
-        Constraint::Length(10),
+        Constraint::Length(16), // options: 6 (time/aspect) + 4 (type/polarity) + 6 (mood)
         Constraint::Fill(1),
         Constraint::Length(2),
     ])
@@ -43,14 +43,19 @@ fn render_choice_list(frame: &mut Frame, area: Rect, title: &str, items: &[&str]
 }
 
 fn render_options(app: &App, frame: &mut Frame, area: Rect) {
-    let [top, bottom] = Layout::vertical([Constraint::Fill(1), Constraint::Length(4)])
-        .areas(area);
+    let [top, middle, bottom] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(4),
+        Constraint::Length(6),
+    ])
+    .areas(area);
 
-    let [top_left, top_right] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
-        .areas(top);
+    let columns = || Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]);
+    let [top_left, top_right] = columns().areas(top);
+    let [middle_left, middle_right] = columns().areas(middle);
+    let [bottom_left, _bottom_right] = columns().areas(bottom);
 
-    let [bottom_left, bottom_right] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
-        .areas(bottom);
+    // bottom right is free for now
 
     render_choice_list(frame, top_left, "Time", &["Present", "Past", "Future"], app.time as usize);
     
@@ -64,7 +69,7 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
 
     render_choice_list(
         frame,
-        bottom_left,
+        middle_left,
         "Sentence type",
         &["Declarative", "Interrogative (question)"],
         app.question as usize,
@@ -72,10 +77,18 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
 
     render_choice_list(
         frame,
-        bottom_right,
+        middle_right,
         "Polarity",
         &["Positive", "Negative"],
         app.negative as usize,
+    );
+
+    render_choice_list(
+        frame,
+        bottom_left,
+        "Mood",
+        &["Indicative", "Conditional", "Imperative"],
+        app.mood as usize,
     );
 }
 
@@ -94,7 +107,7 @@ fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
-        Line::from("t: time · a: aspect · s: sentence type · n: polarity"),
+        Line::from("t: time · a: aspect · s: sentence type · n: polarity · m: mood"),
         Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(
