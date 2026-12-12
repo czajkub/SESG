@@ -67,6 +67,7 @@ fn choices(app: &App) -> Vec<Choice> {
         ("Mood", &["Indicative", "Conditional", "Imperative"], app.mood as usize),
         ("Adjective", &["None", "Subject", "Object", "Both"], app.adjective_options as usize),
         ("Article", &["the", "a/an"], app.article as usize),
+        ("Voice", &["Active", "Passive"], app.voice as usize),
     ]
 }
 
@@ -89,10 +90,10 @@ fn render_options(frame: &mut Frame, area: Rect, choices: &[Choice], cols: usize
 
 fn render_object(app: &App, frame: &mut Frame, area: Rect) {
     let block = Block::bordered().title("Object");
-    let inner = block.inner(area).centered_horizontally(Constraint::Length(46));
+    let inner = block.inner(area).centered_horizontally(Constraint::Length(53));
     frame.render_widget(block, area);
 
-    let tabs = Tabs::new(["noun", "me", "you", "him", "her", "it", "us", "them"])
+    let tabs = Tabs::new(["noun", "self", "me", "you", "him", "her", "it", "us", "them"])
         .select(app.object as usize)
         .highlight_style(Style::new().reversed());
     frame.render_widget(tabs, inner);
@@ -110,24 +111,23 @@ fn render_subject(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(tabs, inner);
 }
 
-fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
+fn render_sentences(app: &mut App, frame: &mut Frame, area: Rect) {
     let lines: Vec<Line> = app.sentences
                             .iter()
-                            .map(|s| Line::from(s.as_str()))
+                            .map(|s| Line::from(s.as_str()).centered())
                             .collect();
-    frame.render_widget(
-        Paragraph::new(lines)
-            .alignment(Alignment::Center)
-            .block(Block::bordered().title("Sentence")),
-        area,
-    );
+    let list = List::new(lines)
+        .block(Block::bordered().title("Sentences"))
+        .highlight_symbol("> ")
+        .highlight_style(Style::new().reversed());
+    frame.render_stateful_widget(list, area, &mut app.sentence_state);
 }
 
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
         Line::from("t: time · a: aspect · i: question · n: polarity"),
-        Line::from("m: mood · s: subject · o: object · j: adjective · r: article"),
-        Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
+        Line::from("m: mood · s: subject · o: object · j: adjective · r: article · v: voice"),
+        Line::from("Enter: generate · ↑/↓: select · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(
         Paragraph::new(lines)

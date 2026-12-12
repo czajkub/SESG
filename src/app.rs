@@ -1,6 +1,7 @@
 use color_eyre::Result;
+use ratatui::widgets::ListState;
 use strum_macros::Display;
-use rand::seq::IndexedRandom;
+use rand::{rngs::ThreadRng, seq::IndexedRandom};
 use crate::words::{read_adjectives, read_nouns, read_verbs, Adjective, Countability, Noun, Transitivity, Verb};
 
 #[derive(Debug)]
@@ -19,6 +20,7 @@ pub struct App {
     pub mood: Mood,
     pub adjective_options: AdjectiveOptions,
     pub article: Article,
+    pub voice: Voice,
 
     // this should be actually called polarity.
     // but i cant be bothered to change it
@@ -26,17 +28,7 @@ pub struct App {
     pub negative: bool,
 
     pub sentences: Vec<String>,
-
-
-    // TODO: subject options
-    // default - "the" + singular noun, skip plural only
-
-    // TODO: object
-    // "the" + singular noun if transitive or ambi; none if intransitive
-
-    // So: default sentence without completed todos for now is
-    // the <subject> <verb_phrase> the <object>
-    //(this is actually not true anymore but idc)
+    pub sentence_state: ListState,
 
     pub counter: u8,
 }
@@ -82,6 +74,13 @@ pub enum Article {
     Indefinite,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Voice {
+    #[default]
+    Active,
+    Passive,
+}
+
 #[derive(Clone, Copy, Debug, Default, Display, PartialEq)]
 #[strum(serialize_all = "lowercase")]
 pub enum Subject {
@@ -97,8 +96,14 @@ pub enum Subject {
 pub enum Object {
     #[default]
     Noun,
+    Reflexive,
     Me, You, Him, Her, It, Us, Them,
 }
+
+const REFLEXIVE_VERBS: [&str; 13] = [
+    "wash", "hurt", "cut", "enjoy", "introduce", "blame", "teach",
+    "prepare", "protect", "defend", "express", "see", "help",
+];
 
 pub struct VerbPhrase {
     operator: Option<String>, // "has", "was", "will"; None for present/past simple
@@ -133,9 +138,11 @@ impl App {
             mood: Mood::default(),
             adjective_options: AdjectiveOptions::default(),
             article: Article::default(),
+            voice: Voice::default(),
             question: false,
             negative: false,
             sentences: vec!["The Example Is Sentenced".to_string()],
+            sentence_state: ListState::default(),
             counter: 0,
         })
     }
@@ -191,7 +198,8 @@ impl App {
     pub fn scroll_object(&mut self) {
         use Object::*;
         self.object = match self.object {
-            Noun => Me,
+            Noun => Reflexive,
+            Reflexive => Me,
             Me => You,
             You => Him,
             Him => Her,
@@ -219,6 +227,13 @@ impl App {
         }
     }
 
+    pub fn switch_voice(&mut self) {
+        self.voice = match self.voice {
+            Voice::Active => Voice::Passive,
+            Voice::Passive => Voice::Active,
+        }
+    }
+
     pub fn switch_sentence_type(&mut self) {
         self.question = !self.question
     }
@@ -230,80 +245,111 @@ impl App {
     pub fn generate_sentence(&mut self) {
         let mut rng = rand::rng();
 
-        let subject = if self.subject == Subject::Noun {
-            let noun = *self.nouns.iter()
-                        .filter(|n| !matches!(n.countability, Countability::PluralOnly))
-                        .collect::<Vec<_>>()
-                        .choose(&mut rng)
-                        .unwrap();
-            use AdjectiveOptions::{Subject, Both};
-            let adj = (self.adjective_options == Subject || self.adjective_options == Both)
-                .then(|| self.adjectives.choose(&mut rng).unwrap());
-            noun_phrase(self.article, noun, adj)
-        } else {
-            self.subject.to_string()
-        };
-        
+        let verb = self.pick_verb(&mut rng);
+        let subject = self.generate_subject(&mut rng);
+        let object = self.generate_object(verb, &mut rng);
 
-        let verb = self.verbs.choose(&mut rng)
-                    .unwrap_or(self.verbs.first().unwrap());
-
-        let object = match verb.transitivity {
-            Transitivity::Intransitive => None,
-            _ => Some(match self.object {
-                Object::Noun => {
-                    use AdjectiveOptions::{Object, Both};
-                    let noun = self.nouns.choose(&mut rng).unwrap();
-                    let adj = (self.adjective_options == Object || self.adjective_options == Both)
-                        .then(|| self.adjectives.choose(&mut rng).unwrap());
-                    noun_phrase(self.article, noun, adj)
-                }
-                pronoun => pronoun.to_string(),
-            }),
-        };
-        let finish = |s: String, end: &str| match &object {
-            Some(o) => format!("{s} {o}{end}"),
-            None => format!("{s}{end}"),
+        // everything before the object, and the final punctuation
+        let (start, end) = match self.mood {
+            Mood::Imperative => self.imperative_start(verb),
+            _ => self.clause_start(verb, &subject),
         };
 
-
-        // this case needs separatle handling because uhhh its annoying and simple enough
-        if let Mood::Imperative = self.mood {
-            let s = if self.negative {
-                finish(format!("Don't {}", verb.base), "!")
-            } else {
-                finish(capitalize(&verb.base), "!")
-            };
-            self.sentences.push(s);
-            return;
-        }
-
-        let verb_phrase = App::verb_phrase(verb, &self.subject, &self.time, &self.aspect, &self.mood, self.question || self.negative);
-
-        let rest = &verb_phrase.rest;
-
-        let sentence = match (self.question, self.negative) {
-            (false, false) => finish(format!("{} {verb_phrase}", capitalize(&subject)), "."),
-            (question, negative) => {
-                let op = verb_phrase
-                    .operator
-                    .as_deref()
-                    .expect("questions/negatives always have an operator");
-                match (question, negative) {
-                    (false, true) => finish(format!("{} {op} not {rest}", capitalize(&subject)), "."),
-                    (true, false) => finish(format!("{} {subject} {rest}", capitalize(op)), "?"),
-                    (true, true) => finish(format!("{} {subject} {rest}", capitalize(&negate_operator(op))), "?"),
-                    (false, false) => unreachable!("handled by the outer match"),
-                }
-            }
+        let sentence = match object {
+            Some(o) => format!("{start} {o}{end}"),
+            None => format!("{start}{end}"),
         };
-        self.sentences.push(sentence)
+        self.sentences.push(sentence);
+        self.sentence_state.select_last();
     }
 
+    fn pick_verb(&self, rng: &mut ThreadRng) -> &Verb {
+        if self.voice == Voice::Passive {
+            *self.verbs.iter()
+                    .filter(|v| !matches!(v.transitivity, Transitivity::Intransitive))
+                    .collect::<Vec<_>>()
+                    .choose(rng)
+                    .unwrap()
+        } else if self.object == Object::Reflexive {
+            *self.verbs.iter()
+                    .filter(|v| REFLEXIVE_VERBS.contains(&v.base.as_str()))
+                    .collect::<Vec<_>>()
+                    .choose(rng)
+                    .unwrap()
+        } else {
+            self.verbs.choose(rng).unwrap()
+        }
+    }
 
+    fn generate_subject(&self, rng: &mut ThreadRng) -> String {
+        if self.subject != Subject::Noun {
+            return self.subject.to_string();
+        }
+        let noun = *self.nouns.iter()
+                    .filter(|n| !matches!(n.countability, Countability::PluralOnly))
+                    .collect::<Vec<_>>()
+                    .choose(rng)
+                    .unwrap();
+        let adj = matches!(self.adjective_options, AdjectiveOptions::Subject | AdjectiveOptions::Both)
+            .then(|| self.adjectives.choose(rng).unwrap());
+        noun_phrase(self.article, noun, adj)
+    }
 
-    fn verb_phrase(v: &Verb, subject: &Subject, time: &Time, aspect: &Aspect, mood: &Mood, needs_do: bool) -> VerbPhrase {
+    fn generate_object(&self, verb: &Verb, rng: &mut ThreadRng) -> Option<String> {
+        if self.voice == Voice::Passive || matches!(verb.transitivity, Transitivity::Intransitive) {
+            return None;
+        }
+        Some(match self.object {
+            Object::Noun => {
+                let noun = self.nouns.choose(rng).unwrap();
+                let adj = matches!(self.adjective_options, AdjectiveOptions::Object | AdjectiveOptions::Both)
+                    .then(|| self.adjectives.choose(rng).unwrap());
+                noun_phrase(self.article, noun, adj)
+            }
+            Object::Reflexive => reflexive_pronoun(self.subject, self.mood).to_string(),
+            pronoun => pronoun.to_string(),
+        })
+    }
+
+    // this case needs separatle handling because uhhh its annoying and simple enough
+    fn imperative_start(&self, verb: &Verb) -> (String, &'static str) {
+        let base = if self.voice == Voice::Passive {
+            format!("be {}", verb.past_participle)
+        } else {
+            verb.base.clone()
+        };
+        if self.negative {
+            (format!("Don't {base}"), "!")
+        } else {
+            (capitalize(&base), "!")
+        }
+    }
+
+    /// Indicative / conditional: statement, negative, question, negative question.
+    fn clause_start(&self, verb: &Verb, subject: &str) -> (String, &'static str) {
+        let verb_phrase = self.verb_phrase(verb);
+        let rest = &verb_phrase.rest;
+
+        if !self.question && !self.negative {
+            return (format!("{} {verb_phrase}", capitalize(subject)), ".");
+        }
+        let op = verb_phrase
+            .operator
+            .as_deref()
+            .expect("questions/negatives always have an operator");
+        match (self.question, self.negative) {
+            (false, true) => (format!("{} {op} not {rest}", capitalize(subject)), "."),
+            (true, false) => (format!("{} {subject} {rest}", capitalize(op)), "?"),
+            (true, true) => (format!("{} {subject} {rest}", capitalize(&negate_operator(op))), "?"),
+            (false, false) => unreachable!("handled above"),
+        }
+    }
+
+    fn verb_phrase(&self, v: &Verb) -> VerbPhrase {
         use {Aspect::*, Time::*, Mood::*};
+        let subject = self.subject;
+        let needs_do = self.question || self.negative;
+        let passive = self.voice == Voice::Passive;
 
         // handling 1st vs 3rd person
         let third = matches!(subject, Subject::Noun | Subject::He | Subject::She | Subject::It);
@@ -314,10 +360,39 @@ impl App {
             _ if third => "is",
             _ => "are",
         };
-        let was = if third || *subject == Subject::I { "was" } else { "were" };
+        let was = if third || subject == Subject::I { "was" } else { "were" };
         let present = if third { &v.third_singular } else { &v.base };
 
-        match (mood, time, aspect) {
+        if passive {
+            let pp = &v.past_participle;
+            let (op, rest) = match (self.mood, self.time, self.aspect) {
+                (Conditional, _, Simple) => ("would", format!("be {pp}")),
+                (Conditional, _, Continuous) => ("would", format!("be being {pp}")),
+                (Conditional, _, Perfect) => ("would", format!("have been {pp}")),
+                (Conditional, _, PerfectContinuous) => ("would", format!("have been being {pp}")),
+
+                (Indicative, Present, Simple) => (is, pp.clone()),
+                (Indicative, Past, Simple) => (was, pp.clone()),
+                (Indicative, Future, Simple) => ("will", format!("be {pp}")),
+
+                (Indicative, Present, Continuous) => (is, format!("being {pp}")),
+                (Indicative, Past, Continuous) => (was, format!("being {pp}")),
+                (Indicative, Future, Continuous) => ("will", format!("be being {pp}")),
+
+                (Indicative, Present, Perfect) => (has, format!("been {pp}")),
+                (Indicative, Past, Perfect) => ("had", format!("been {pp}")),
+                (Indicative, Future, Perfect) => ("will", format!("have been {pp}")),
+
+                (Indicative, Present, PerfectContinuous) => (has, format!("been being {pp}")),
+                (Indicative, Past, PerfectContinuous) => ("had", format!("been being {pp}")),
+                (Indicative, Future, PerfectContinuous) => ("will", format!("have been being {pp}")),
+
+                (Imperative, _, _) => unreachable!(),
+            };
+            return VerbPhrase::new(Some(op.into()), rest);
+        }
+
+        match (self.mood, self.time, self.aspect) {
             (Conditional, _, Simple) => VerbPhrase::new(Some("would".into()), v.base.clone()),
             (Conditional, _, Continuous) => VerbPhrase::new(Some("would".into()), format!("be {}", v.ing)),
             (Conditional, _, Perfect) => VerbPhrase::new(Some("would".into()), format!("have {}", v.past_participle)),
@@ -356,7 +431,7 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-// <article> <adjective> noun. a/an is decided by the word right after it.
+// <article> <adjective> noun, a/an is decided by the word right after it
 fn noun_phrase(article: Article, noun: &Noun, adj: Option<&Adjective>) -> String {
     let words = match adj {
         Some(a) => format!("{} {}", a.adjective, noun.noun),
@@ -368,6 +443,22 @@ fn noun_phrase(article: Article, noun: &Noun, adj: Option<&Adjective>) -> String
         (Article::Indefinite, Countability::Uncountable | Countability::PluralOnly) => words,
         (Article::Indefinite, _) if use_an => format!("an {words}"),
         (Article::Indefinite, _) => format!("a {words}"),
+    }
+}
+
+/// Noun subjects get singular "themselves" and imperative has an implied "you"
+fn reflexive_pronoun(subject: Subject, mood: Mood) -> &'static str {
+    if matches!(mood, Mood::Imperative) {
+        return "yourself";
+    }
+    match subject {
+        Subject::I => "myself",
+        Subject::You => "yourself",
+        Subject::He => "himself",
+        Subject::She => "herself",
+        Subject::It => "itself",
+        Subject::We => "ourselves",
+        Subject::They | Subject::Noun => "themselves",
     }
 }
 

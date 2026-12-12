@@ -18,7 +18,10 @@ pub fn update(app: &mut App, key_event: KeyEvent) {
         KeyCode::Char('m') => app.scroll_mood(),
         KeyCode::Char('j') => app.scroll_adjective_options(),
         KeyCode::Char('r') => app.switch_article(),
+        KeyCode::Char('v') => app.switch_voice(),
         KeyCode::Enter if key_event.kind == KeyEventKind::Press => app.generate_sentence(),
+        KeyCode::Up => app.sentence_state.select_previous(),
+        KeyCode::Down => app.sentence_state.select_next(),
         _ => {}
     };
 }
