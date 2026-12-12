@@ -66,14 +66,14 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
         frame,
         bottom_left,
         "Sentence type",
-        &["Affirmative", "Question"],
+        &["Declarative", "Interrogative (question)"],
         app.question as usize,
     );
 
     render_choice_list(
         frame,
         bottom_right,
-        "Negation",
+        "Polarity",
         &["Positive", "Negative"],
         app.negative as usize,
     );
@@ -94,8 +94,8 @@ fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
-        Line::from("t: time · a: aspect · s: sentence type · n: negative"),
-        Line::from("Enter: generate · q/Esc: quit"),
+        Line::from("t: time · a: aspect · s: sentence type · n: polarity"),
+        Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(
         Paragraph::new(lines)
