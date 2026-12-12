@@ -4,6 +4,7 @@ use ratatui::{
     text::Line,
     widgets::{Block, BorderType, Borders, Paragraph},
     widgets::{List, ListState},
+    widgets::{Tabs},
     Frame,
 };
 
@@ -20,14 +21,16 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     let inner = outer.inner(frame.area());
     frame.render_widget(outer, frame.area());
 
-    let [options, sentence, help] = Layout::vertical([
+    let [options, subject, sentence, help] = Layout::vertical([
         Constraint::Length(16), // options: 6 (time/aspect) + 4 (type/polarity) + 6 (mood)
+        Constraint::Length(3),
         Constraint::Fill(1),
         Constraint::Length(2),
     ])
     .areas(inner);
 
     render_options(app, frame, options);
+    render_subject(app, frame, subject);
     render_sentences(app, frame, sentence);
     render_help(frame, help);
 }
@@ -70,8 +73,8 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
     render_choice_list(
         frame,
         middle_left,
-        "Sentence type",
-        &["Declarative", "Interrogative (question)"],
+        "Question",
+        &["No", "Yes"],
         app.question as usize,
     );
 
@@ -92,6 +95,18 @@ fn render_options(app: &App, frame: &mut Frame, area: Rect) {
     );
 }
 
+fn render_subject(app: &App, frame: &mut Frame, area: Rect) {
+    let block = Block::bordered().title("Subject");
+    // 44 length comes from uhh. Checking
+    let inner = block.inner(area).centered_horizontally(Constraint::Length(44));
+    frame.render_widget(block, area);
+
+    let tabs = Tabs::new(["noun", "I", "you", "he", "she", "it", "we", "they"])
+        .select(app.subject as usize)
+        .highlight_style(Style::new().reversed());
+    frame.render_widget(tabs, inner);
+}
+
 fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
     let lines: Vec<Line> = app.sentences
                             .iter()
@@ -107,7 +122,7 @@ fn render_sentences(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help(frame: &mut Frame, area: Rect) {
     let lines = vec![
-        Line::from("t: time · a: aspect · s: sentence type · n: polarity · m: mood"),
+        Line::from("t: time · a: aspect · i: question · n: polarity · m: mood · s: subject"),
         Line::from("Enter: generate · q/Esc: quit · c: copy to clipboard"),
     ];
     frame.render_widget(

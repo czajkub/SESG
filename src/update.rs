@@ -11,7 +11,8 @@ pub fn update(app: &mut App, key_event: KeyEvent) {
         }
         KeyCode::Char('a') => app.scroll_aspect(),
         KeyCode::Char('t') => app.scroll_time(),
-        KeyCode::Char('s') => app.switch_sentence_type(),
+        KeyCode::Char('i') => app.switch_sentence_type(),
+        KeyCode::Char('s') => app.scroll_subject(),
         KeyCode::Char('n') => app.switch_negative(),
         KeyCode::Char('m') => app.scroll_mood(),
         KeyCode::Enter if key_event.kind == KeyEventKind::Press => app.generate_sentence(),

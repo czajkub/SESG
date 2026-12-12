@@ -1,6 +1,7 @@
 use color_eyre::Result;
+use strum_macros::Display;
 use rand::seq::IndexedRandom;
-use crate::words::{read_nouns, read_verbs, Noun, Verb};
+use crate::words::{read_nouns, read_verbs, Countability, Noun, Transitivity, Verb};
 
 #[derive(Debug)]
 pub struct App {
@@ -8,6 +9,8 @@ pub struct App {
 
     nouns: Vec<Noun>,
     verbs: Vec<Verb>,
+
+    pub subject: Subject,
 
     pub time: Time,
     pub aspect: Aspect,
@@ -59,6 +62,16 @@ pub enum Mood {
     Imperative // pretty special case, like ordering 'you' to do smth
 }
 
+#[derive(Clone, Copy, Debug, Default, Display, PartialEq)]
+#[strum(serialize_all = "lowercase")]
+pub enum Subject {
+    #[default]
+    Noun,
+    #[strum(serialize = "I")]
+    I,
+    You, He, She, It, We, They,
+}
+
 pub struct VerbPhrase {
     operator: Option<String>, // "has", "was", "will"; None for present/past simple
     rest: String,             // "eaten", "been eating", "have been eating"; or "eats"/"ate"
@@ -84,6 +97,7 @@ impl App {
             should_quit: false,
             nouns: read_nouns()?,
             verbs: read_verbs()?,
+            subject: Subject::default(),
             time: Time::default(),
             aspect: Aspect::default(),
             mood: Mood::default(),
@@ -128,6 +142,20 @@ impl App {
         }
     }
 
+    pub fn scroll_subject(&mut self) {
+        use Subject::*;
+        self.subject = match self.subject {
+            Noun => I,
+            I => You,
+            You => He,
+            He => She,
+            She => It,
+            It => We,
+            We => They,
+            They => Noun
+        }
+    }
+
     pub fn switch_sentence_type(&mut self) {
         self.question = !self.question
     }
@@ -139,44 +167,58 @@ impl App {
     pub fn generate_sentence(&mut self) {
         let mut rng = rand::rng();
 
-        let subject = self.nouns.choose(&mut rng)
-                    .unwrap_or(self.nouns.first().unwrap())
-                    .noun.clone();
+        let subject = if self.subject == Subject::Noun {
+            let noun = self.nouns.iter()
+                        .filter(|n| !matches!(n.countability, Countability::PluralOnly))
+                        .collect::<Vec<_>>()
+                        .choose(&mut rng)
+                        .unwrap()
+                        .noun.clone();
+            format!("the {noun}")
+        } else {
+            self.subject.to_string()
+        };
         
-        let object = self.nouns.choose(&mut rng)
-                    .unwrap_or(self.nouns.first().unwrap())
-                    .noun.clone();
-        
+
         let verb = self.verbs.choose(&mut rng)
                     .unwrap_or(self.verbs.first().unwrap());
+
+        let object = match verb.transitivity {
+            Transitivity::Intransitive => None,
+            _ => Some(format!("the {}", self.nouns.choose(&mut rng).unwrap().noun)),
+        };
+        let finish = |s: String, end: &str| match &object {
+            Some(o) => format!("{s} {o}{end}"),
+            None => format!("{s}{end}"),
+        };
 
 
         // this case needs separatle handling because uhhh its annoying and simple enough
         if let Mood::Imperative = self.mood {
             let s = if self.negative {
-                format!("Don't {} the {object}!", verb.base)
+                finish(format!("Don't {}", verb.base), "!")
             } else {
-                format!("{} the {object}!", capitalize(&verb.base))
+                finish(capitalize(&verb.base), "!")
             };
             self.sentences.push(s);
             return;
         }
 
-        let verb_phrase = App::verb_phrase(verb, &self.time, &self.aspect, &self.mood, self.question || self.negative);
+        let verb_phrase = App::verb_phrase(verb, &self.subject, &self.time, &self.aspect, &self.mood, self.question || self.negative);
 
         let rest = &verb_phrase.rest;
 
         let sentence = match (self.question, self.negative) {
-            (false, false) => format!("The {subject} {verb_phrase} the {object}."),
+            (false, false) => finish(format!("{} {verb_phrase}", capitalize(&subject)), "."),
             (question, negative) => {
                 let op = verb_phrase
                     .operator
                     .as_deref()
                     .expect("questions/negatives always have an operator");
                 match (question, negative) {
-                    (false, true) => format!("The {subject} {op} not {rest} the {object}."),
-                    (true, false) => format!("{} the {subject} {rest} the {object}?", capitalize(op)),
-                    (true, true) => format!("{} the {subject} {rest} the {object}?", capitalize(&negate_operator(op))),
+                    (false, true) => finish(format!("{} {op} not {rest}", capitalize(&subject)), "."),
+                    (true, false) => finish(format!("{} {subject} {rest}", capitalize(op)), "?"),
+                    (true, true) => finish(format!("{} {subject} {rest}", capitalize(&negate_operator(op))), "?"),
                     (false, false) => unreachable!("handled by the outer match"),
                 }
             }
@@ -186,29 +228,42 @@ impl App {
 
 
 
-    fn verb_phrase(v: &Verb, time: &Time, aspect: &Aspect, mood: &Mood, needs_do: bool) -> VerbPhrase {
+    fn verb_phrase(v: &Verb, subject: &Subject, time: &Time, aspect: &Aspect, mood: &Mood, needs_do: bool) -> VerbPhrase {
         use {Aspect::*, Time::*, Mood::*};
+
+        // handling 1st vs 3rd person
+        let third = matches!(subject, Subject::Noun | Subject::He | Subject::She | Subject::It);
+        let does = if third { "does" } else { "do" };
+        let has = if third { "has" } else { "have" };
+        let is = match subject {
+            Subject::I => "am",
+            _ if third => "is",
+            _ => "are",
+        };
+        let was = if third || *subject == Subject::I { "was" } else { "were" };
+        let present = if third { &v.third_singular } else { &v.base };
+
         match (mood, time, aspect) {
             (Conditional, _, Simple) => VerbPhrase::new(Some("would".into()), v.base.clone()),
             (Conditional, _, Continuous) => VerbPhrase::new(Some("would".into()), format!("be {}", v.ing)),
             (Conditional, _, Perfect) => VerbPhrase::new(Some("would".into()), format!("have {}", v.past_participle)),
             (Conditional, _, PerfectContinuous) => VerbPhrase::new(Some("would".into()), format!("have been {}", v.ing)),
             
-            (Indicative, Present, Simple) if needs_do => VerbPhrase::new(Some("does".into()), v.base.clone()),
+            (Indicative, Present, Simple) if needs_do => VerbPhrase::new(Some(does.into()), v.base.clone()),
             (Indicative, Past, Simple) if needs_do => VerbPhrase::new(Some("did".into()), v.base.clone()),
-            (Indicative, Present, Simple) => VerbPhrase::new(None, v.third_singular.clone()),
+            (Indicative, Present, Simple) => VerbPhrase::new(None, present.clone()),
             (Indicative, Past, Simple) => VerbPhrase::new(None, v.past.clone()),
             (Indicative, Future, Simple) => VerbPhrase::new(Some("will".into()), v.base.clone()),
             
-            (Indicative, Present, Continuous) => VerbPhrase::new(Some("is".into()), v.ing.clone()),
-            (Indicative, Past, Continuous) => VerbPhrase::new(Some("was".into()), v.ing.clone()),
+            (Indicative, Present, Continuous) => VerbPhrase::new(Some(is.into()), v.ing.clone()),
+            (Indicative, Past, Continuous) => VerbPhrase::new(Some(was.into()), v.ing.clone()),
             (Indicative, Future, Continuous) => VerbPhrase::new(Some("will".into()), format!("be {}", v.ing)),
             
-            (Indicative, Present, Perfect) => VerbPhrase::new(Some("has".into()), v.past_participle.clone()),
+            (Indicative, Present, Perfect) => VerbPhrase::new(Some(has.into()), v.past_participle.clone()),
             (Indicative, Past, Perfect) => VerbPhrase::new(Some("had".into()), v.past_participle.clone()),
             (Indicative, Future, Perfect) => VerbPhrase::new(Some("will".into()), format!("have {}", v.past_participle)),
             
-            (Indicative, Present, PerfectContinuous) => VerbPhrase::new(Some("has".into()), format!("been {}", v.ing)),
+            (Indicative, Present, PerfectContinuous) => VerbPhrase::new(Some(has.into()), format!("been {}", v.ing)),
             (Indicative, Past, PerfectContinuous) => VerbPhrase::new(Some("had".into()), format!("been {}", v.ing)),
             (Indicative, Future, PerfectContinuous) => VerbPhrase::new(Some("will".into()), format!("have been {}", v.ing)),
         
@@ -230,6 +285,7 @@ fn capitalize(s: &str) -> String {
 fn negate_operator(op: &str) -> String {
     match op {
         "will" => "won't".to_string(),
+        "am" => "aren't".to_string(),
         _ => format!("{op}n't"),
     }
 }

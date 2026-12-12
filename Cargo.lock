@@ -831,6 +831,8 @@ dependencies = [
  "rand 0.10.3",
  "ratatui",
  "serde",
+ "strum",
+ "strum_macros",
 ]
 
 [[package]]
